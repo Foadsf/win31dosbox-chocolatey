@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>win31dosbox</id>
+    <version>2024.1.8</version>
+    <title>Win31DOSBox - Windows 3.11 for 64-bit Windows</title>
+    <authors>Edward Mendelson</authors>
+    <owners>Foadsf</owners>
+    <projectUrl>https://github.com/Foadsf/win31dosbox-chocolatey</projectUrl>
+    <projectSourceUrl>https://github.com/Foadsf/win31dosbox-chocolatey</projectSourceUrl>
+    <packageSourceUrl>https://github.com/Foadsf/win31dosbox-chocolatey</packageSourceUrl>
+    <docsUrl>https://mendelson.org/win31dosbox.html</docsUrl>
+    <bugTrackerUrl>https://github.com/Foadsf/win31dosbox-chocolatey/issues</bugTrackerUrl>
+    <licenseUrl>https://github.com/Foadsf/win31dosbox-chocolatey#license</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <description>Win31DOSBox is a complete, ready-to-run Windows 3.11 system running inside DOSBox-X on modern 64-bit Windows.
+
+This package provides a fully automated installation that:
+- Downloads and installs the Win31DOSBox infrastructure
+- Automatically downloads Windows 3.11 installation files from Internet Archive
+- Performs a complete, unattended installation of Windows for Workgroups 3.11
+- Configures printing support (can print to modern Windows printers)
+- Sets up clipboard integration between Windows 3.11 and modern Windows
+- Includes enhanced mouse integration (seamless mouse movement)
+- Pre-configures S3 video drivers and SoundBlaster audio
+
+After installation, simply type 'win31' to launch a complete Windows 3.11 environment with Program Manager, File Manager, and all classic Windows 3.x applications.
+
+**Features:**
+- Printing to modern Windows printers (including PDF generation)
+- Clipboard integration (Ctrl-Shift-Alt-V/C for copy/paste)
+- Automatic drive mapping to host system
+- Full Windows 3.11 desktop environment
+- Pre-installed utilities (PC Magazine tools)
+- Mouse integration (no need to capture/release)
+
+**Historical Preservation:**
+This package preserves the Windows 3.11 experience for modern systems, allowing you to run vintage Windows software, experience computing history, or access legacy applications.
+
+Built on DOSBox-X for accurate PC emulation. Created by Edward Mendelson at Columbia University.</description>
+    <summary>Complete Windows 3.11 environment for modern 64-bit Windows - fully automated installation</summary>
+    <tags>windows311 win31 windows3.1 dosbox-x emulator vintage retro historical-preservation dos windows admin</tags>
+    <dependencies>
+      <dependency id="dosbox-x" version="2024.3.1" />
+    </dependencies>
+    <releaseNotes>## Version 2024.1.8
+- Initial Chocolatey package release
+- Fully automated Windows 3.11 installation
+- Uses January 2024 Win31DOSBox version with mouse integration
+- Automatic download of Windows 3.11 from Internet Archive
+- Seamless launcher with 'win31' command
+- Complete unattended setup process</releaseNotes>
+  </metadata>
+  <files>
+    <file src="win31-launcher.bat" target="" />
+    <file src="tools\**" target="tools" exclude="**\.git;**\.gitignore" />
+  </files>
+</package>

@@ -1,0 +1,31 @@
+# Chocolatey package artifacts
+*.nupkg
+*.nuspec.backup
+
+# Downloaded archives
+tools/*.zip
+tools/*.iso
+tools/*.7z
+
+# Extracted files
+tools/Win31DOSBox/
+
+# Build artifacts
+tools/*/
+
+# Windows
+Thumbs.db
+Desktop.ini
+
+# Editors
+.vs/
+.vscode/
+*.swp
+*~
+
+# Testing artifacts
+*.log
+repomix-output.xml
+
+# Sandbox-specific
+_Sandbox*/
