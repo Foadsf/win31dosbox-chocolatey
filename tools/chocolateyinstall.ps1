@@ -98,30 +98,39 @@ Add-Content -Path $logFile -Value "Installer: $installerExe"
 Add-Content -Path $logFile -Value "Setup Dir: $setupDir"
 Add-Content -Path $logFile -Value ""
 
-# Mount the ISO and extract contents
-Write-Host "    Mounting Windows 3.11 ISO..." -ForegroundColor Gray
+# Extract ISO contents using 7-Zip (works in Sandbox and all environments)
+Write-Host "    Extracting Windows 3.11 ISO..." -ForegroundColor Gray
 try {
-    $mountResult = Mount-DiskImage -ImagePath $windows311Iso -PassThru -ErrorAction Stop
-    $driveLetter = ($mountResult | Get-Volume).DriveLetter
+    # Use Chocolatey's built-in 7-Zip extraction
+    Get-ChocolateyUnzip -FileFullPath $windows311Iso -Destination $setupDir
 
-    Write-Host "    ISO mounted at drive ${driveLetter}:" -ForegroundColor Gray
-    Write-Host "    Extracting ISO contents to SETUP folder..." -ForegroundColor Gray
+    Write-Host "    ISO extracted successfully" -ForegroundColor Gray
 
-    # Copy all files from mounted ISO to SETUP
-    Copy-Item -Path "${driveLetter}:\*" -Destination $setupDir -Recurse -Force
-
-    # Unmount the ISO
-    Dismount-DiskImage -ImagePath $windows311Iso | Out-Null
-    Write-Host "    ISO extracted and unmounted successfully" -ForegroundColor Gray
-
-    Add-Content -Path $logFile -Value "ISO mounted: YES"
-    Add-Content -Path $logFile -Value "ISO drive letter: ${driveLetter}:"
-    Add-Content -Path $logFile -Value "ISO extracted to SETUP: YES"
+    Add-Content -Path $logFile -Value "ISO extracted: YES"
 }
 catch {
-    Write-Host "    ERROR: Failed to mount/extract ISO: $($_.Exception.Message)" -ForegroundColor Red
-    Add-Content -Path $logFile -Value "ISO mount error: $($_.Exception.Message)"
-    throw "Failed to extract Windows 3.11 ISO"
+    # Fallback: Try Mount-DiskImage (works on regular Windows but not Sandbox)
+    Write-Host "    7-Zip extraction failed, trying Mount-DiskImage..." -ForegroundColor Yellow
+    try {
+        $mountResult = Mount-DiskImage -ImagePath $windows311Iso -PassThru -ErrorAction Stop
+        $driveLetter = ($mountResult | Get-Volume).DriveLetter
+
+        Write-Host "    ISO mounted at drive ${driveLetter}:" -ForegroundColor Gray
+
+        # Copy all files from mounted ISO to SETUP
+        Copy-Item -Path "${driveLetter}:\*" -Destination $setupDir -Recurse -Force
+
+        # Unmount the ISO
+        Dismount-DiskImage -ImagePath $windows311Iso | Out-Null
+        Write-Host "    ISO extracted via mounting successfully" -ForegroundColor Gray
+
+        Add-Content -Path $logFile -Value "ISO mounted and extracted: YES"
+    }
+    catch {
+        Write-Host "    ERROR: Failed to extract ISO: $($_.Exception.Message)" -ForegroundColor Red
+        Add-Content -Path $logFile -Value "ISO extraction error: $($_.Exception.Message)"
+        throw "Failed to extract Windows 3.11 ISO"
+    }
 }
 
 # Verify files were extracted
