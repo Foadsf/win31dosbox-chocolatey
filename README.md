@@ -13,6 +13,7 @@ choco install win31dosbox -y
 ```
 
 **That's it!** The installer will:
+
 1. Download Win31DOSBox infrastructure
 2. Download Windows 3.11 installation files
 3. Perform complete automated installation
@@ -23,18 +24,22 @@ Installation takes 5-10 minutes.
 ## Usage
 
 Launch Windows 3.11:
+
 ```cmd
 win31
 ```
 
+![Windows 3.11 Program Manager running in DOSBox-X](images/windows-311-program-manager-dosbox-x.png)
+*Windows 3.11 Program Manager after a successful install.*
+
 ## Features
 
-- **Fully Automated**: No manual configuration needed
-- **Printing Support**: Print to modern Windows printers or generate PDFs
-- **Clipboard Integration**: Copy/paste between Windows 3.11 and modern Windows
-- **Mouse Integration**: Seamless mouse movement (no capture/release)
-- **Drive Mapping**: Access your modern Windows files from Windows 3.11
-- **Complete Environment**: Full Windows 3.11 with all classic applications
+* **Fully Automated**: No manual configuration needed
+* **Printing Support**: Print to modern Windows printers or generate PDFs
+* **Clipboard Integration**: Copy/paste between Windows 3.11 and modern Windows
+* **Mouse Integration**: Seamless mouse movement (no capture/release)
+* **Drive Mapping**: Access your modern Windows files from Windows 3.11
+* **Complete Environment**: Full Windows 3.11 with all classic applications
 
 ## Keyboard Shortcuts
 
@@ -48,19 +53,19 @@ win31
 
 ## What Gets Installed?
 
-- DOSBox-X emulator (via dependency)
-- Win31DOSBox infrastructure
-- Windows for Workgroups 3.11 (fully installed and configured)
-- S3 video drivers
-- SoundBlaster sound drivers
-- PC Magazine utilities
-- Printing and clipboard integration tools
+* DOSBox-X emulator (via dependency)
+* Win31DOSBox infrastructure
+* Windows for Workgroups 3.11 (fully installed and configured)
+* S3 video drivers
+* SoundBlaster sound drivers
+* PC Magazine utilities
+* Printing and clipboard integration tools
 
 ## System Requirements
 
-- Windows 10 or 11 (64-bit)
-- ~500 MB disk space
-- Any modern processor
+* Windows 10 or 11 (64-bit)
+* ~500 MB disk space
+* Any modern processor
 
 ## Uninstallation
 
@@ -70,30 +75,31 @@ choco uninstall win31dosbox -y
 
 ## Credits
 
-- **Win31DOSBox**: Edward Mendelson (Columbia University)
-- **DOSBox-X**: DOSBox-X Team
-- **Chocolatey Package**: Foad S. Farimani
-- **Windows 3.11**: Microsoft Corporation (abandonware)
+* **Win31DOSBox**: Edward Mendelson (Columbia University)
+* **DOSBox-X**: DOSBox-X Team
+* **Chocolatey Package**: Foad S. Farimani
+* **Windows 3.11**: Microsoft Corporation (abandonware)
 
 ## Links
 
-- [Win31DOSBox Documentation](https://mendelson.org/win31dosbox.html)
-- [DOSBox-X Website](https://dosbox-x.com/)
-- [Package Repository](https://github.com/Foadsf/win31dosbox-chocolatey)
-- [Report Issues](https://github.com/Foadsf/win31dosbox-chocolatey/issues)
+* Win31DOSBox Documentation: [https://mendelson.org/win31dosbox.html](https://mendelson.org/win31dosbox.html)
+* DOSBox-X Website: [https://dosbox-x.com/](https://dosbox-x.com/)
+* Package Repository: [https://github.com/Foadsf/win31dosbox-chocolatey](https://github.com/Foadsf/win31dosbox-chocolatey)
+* Report Issues: [https://github.com/Foadsf/win31dosbox-chocolatey/issues](https://github.com/Foadsf/win31dosbox-chocolatey/issues)
 
 ## License
 
-- **Chocolatey Package**: CC BY-NC-SA 4.0
-- **Win31DOSBox**: Provided by Edward Mendelson
-- **Windows 3.11**: Abandonware, freely available
+* **Chocolatey Package**: CC BY-NC-SA 4.0
+* **Win31DOSBox**: Provided by Edward Mendelson
+* **Windows 3.11**: Abandonware, freely available
 
 ## Historical Preservation
 
 This package exists to preserve computing history and make Windows 3.11 accessible for:
-- Historical education
-- Running legacy software
-- Experiencing vintage computing
-- Nostalgia and enjoyment
+
+* Historical education
+* Running legacy software
+* Experiencing vintage computing
+* Nostalgia and enjoyment
 
 Windows 3.11 was released in 1993 and represents an important era in personal computing history.
