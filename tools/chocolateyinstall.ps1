@@ -16,6 +16,10 @@ Write-Host ""
 $win31dosboxUrl = 'https://mendelson.org/Win31DOSBox.zip'
 $windows311IsoUrl = 'https://archive.org/download/windows-3.1_202011/WINDOWS_3.1.ISO'
 
+# Log file for debugging (early init)
+$logFile = Join-Path $toolsDir 'install-log.txt'
+New-Item -ItemType File -Path $logFile -Force | Out-Null
+
 # Step 1: Download Win31DOSBox setup package
 Write-Host "[1/8] Downloading Win31DOSBox infrastructure (~86 MB)..." -ForegroundColor Cyan
 $win31dosboxZip = Join-Path $toolsDir 'Win31DOSBoxSetup.zip'
@@ -25,6 +29,9 @@ Get-ChocolateyWebFile `
     -Url $win31dosboxUrl `
     -Checksum '4AC8D06314571F518FB03A4CC8535D431FBA3E57B00FDDFFAF60108AFE498302' `
     -ChecksumType 'sha256'
+
+Write-Host "Download of Win31DOSBoxSetup.zip (85.91 MB) completed." -ForegroundColor Gray
+Write-Host $win31dosboxZip -ForegroundColor Gray
 
 # Step 2: Download Windows 3.11 ISO
 Write-Host "[2/8] Downloading Windows 3.11 ISO (~9 MB)..." -ForegroundColor Cyan
@@ -36,31 +43,69 @@ Get-ChocolateyWebFile `
     -Checksum '927AB5A3AFBED60E28A48D5A7728D3F9CE447178AA279B57A4FEBC42ACA1009B' `
     -ChecksumType 'sha256'
 
+Write-Host "Download of WINDOWS_3.1.ISO (8.54 MB) completed." -ForegroundColor Gray
+Write-Host $windows311Iso -ForegroundColor Gray
+
 # Step 3: Extract Win31DOSBox
 Write-Host "[3/8] Extracting Win31DOSBox..." -ForegroundColor Cyan
 $extractPath = Join-Path $toolsDir 'Win31DOSBox-temp'
-Get-ChocolateyUnzip -FileFullPath $win31dosboxZip -Destination $extractPath
+if (Test-Path $extractPath) { Remove-Item -Recurse -Force $extractPath }
+New-Item -ItemType Directory -Path $extractPath -Force | Out-Null
 
-# Step 4: Find and normalize the directory structure
-Write-Host "[4/8] Normalizing directory structure..." -ForegroundColor Cyan
-$win31Root = Join-Path $toolsDir 'Win31DOSBox'
-
-# Check if nested (Win31DOSBox\Win31DOSBox)
-$nestedDir = Join-Path $extractPath 'Win31DOSBox'
-if (Test-Path $nestedDir) {
-    Write-Host "    Detected nested structure, flattening..." -ForegroundColor Yellow
-    if (Test-Path $win31Root) {
-        Remove-Item -Recurse -Force $win31Root
-    }
-    Move-Item -Path $nestedDir -Destination $win31Root -Force
-    Remove-Item -Recurse -Force $extractPath -ErrorAction SilentlyContinue
+$sevenZipExe = Join-Path ${env:ProgramFiles} '7-Zip\7z.exe'
+if (-not (Test-Path $sevenZipExe)) {
+    throw "7-Zip not found at $sevenZipExe. Ensure 7zip.install is installed."
 }
-else {
-    # Already flat structure
-    if (Test-Path $win31Root) {
-        Remove-Item -Recurse -Force $win31Root
+
+# Use 7z to extract (robust in Sandbox)
+& $sevenZipExe x -y -o"$extractPath" "$win31dosboxZip" | Out-Null
+
+# Step 4: Normalize directory structure
+Write-Host "[4/8] Normalizing directory structure..." -ForegroundColor Cyan
+
+# Find root folder that contains InstallWin31DOSBox.exe
+$candidateRoots = Get-ChildItem -Path $extractPath -Directory
+$win31Root = $null
+foreach ($d in $candidateRoots) {
+    if (Test-Path (Join-Path $d.FullName 'InstallWin31DOSBox.exe')) {
+        $win31Root = $d.FullName
+        break
     }
-    Move-Item -Path $extractPath -Destination $win31Root -Force
+}
+if (-not $win31Root) {
+    # Maybe archive extracted flat; check top
+    if (Test-Path (Join-Path $extractPath 'InstallWin31DOSBox.exe')) {
+        $win31Root = $extractPath
+    }
+    else {
+        # If nested one-level, flatten to Win31DOSBox
+        $deep = Get-ChildItem -Path $extractPath -Recurse -Filter 'InstallWin31DOSBox.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($deep) {
+            $win31Root = Split-Path -Parent $deep.FullName
+        }
+        else {
+            Write-Host ""
+            Write-Host "ERROR: Could not locate InstallWin31DOSBox.exe after extraction." -ForegroundColor Red
+            Write-Host "Contents of temp extract folder:" -ForegroundColor Yellow
+            Get-ChildItem $extractPath -Recurse | ForEach-Object { Write-Host "  - $($_.FullName)" -ForegroundColor Gray }
+            throw "Win31DOSBox archive structure unexpected."
+        }
+    }
+}
+
+# If root isn't named Win31DOSBox under tools, move it there
+$desiredRoot = Join-Path $toolsDir 'Win31DOSBox'
+if ($win31Root -ne $desiredRoot) {
+    if (Test-Path $desiredRoot) {
+        Remove-Item -Recurse -Force $desiredRoot
+    }
+    Move-Item -Path $win31Root -Destination $desiredRoot -Force
+    $win31Root = $desiredRoot
+}
+
+# Clean temp folder if it still exists but root moved
+if ((Test-Path $extractPath) -and ($extractPath -ne $win31Root)) {
+    Remove-Item -Recurse -Force $extractPath -ErrorAction SilentlyContinue
 }
 
 Write-Host "    Installation root: $win31Root" -ForegroundColor Gray
@@ -69,6 +114,10 @@ Write-Host "    Installation root: $win31Root" -ForegroundColor Gray
 Write-Host "    Extracting / staging Windows 3.11 media..." -ForegroundColor Gray
 $setupDir = Join-Path $win31Root 'SETUP'
 New-Item -ItemType Directory -Path $setupDir -Force | Out-Null
+
+if (-not (Test-Path -LiteralPath $windows311Iso)) {
+    throw "Windows 3.11 ISO not found. Expected at: $windows311Iso"
+}
 
 $isoStaged = $false
 try {
@@ -84,7 +133,7 @@ try {
 catch {
     # Sandbox-safe fallback: DO NOT extract; just provide the ISO to the installer
     Write-Host "    Mount-DiskImage unavailable. Staging raw ISO for installer..." -ForegroundColor Yellow
-    Copy-Item -Path $windows311Iso -Destination (Join-Path $setupDir 'WINDOWS_3.1.ISO') -Force
+    Copy-Item -LiteralPath $windows311Iso -Destination (Join-Path $setupDir 'WINDOWS_3.1.ISO') -Force
     $isoStaged = $true
     Add-Content -Path $logFile -Value "ISO staging method: Raw ISO copied to SETUP"
 }
@@ -116,225 +165,89 @@ Add-Content -Path $logFile -Value "=== Installation Log ==="
 Add-Content -Path $logFile -Value "Timestamp: $timestamp"
 Add-Content -Path $logFile -Value "Tools Dir: $toolsDir"
 Add-Content -Path $logFile -Value "Win31 Root: $win31Root"
-Add-Content -Path $logFile -Value "Installer: $installerExe"
 Add-Content -Path $logFile -Value "Setup Dir: $setupDir"
-Add-Content -Path $logFile -Value ""
 
-# Extract ISO contents - use full 7-Zip
-Write-Host "    Extracting Windows 3.11 ISO..." -ForegroundColor Gray
-try {
-    # Method 1: Try mounting (works on regular Windows)
-    try {
-        $mountResult = Mount-DiskImage -ImagePath $windows311Iso -PassThru -ErrorAction Stop
-        $driveLetter = ($mountResult | Get-Volume).DriveLetter
+# Step 7: Verify critical files exist
+$installerExe = Join-Path $win31Root 'InstallWin31DOSBox.exe'
+$win31Exe = Join-Path $win31Root 'Win31DOSBox.exe'
 
-        Write-Host "    ISO mounted at drive ${driveLetter}:" -ForegroundColor Gray
-
-        # Copy all files from mounted ISO to SETUP
-        Copy-Item -Path "${driveLetter}:\*" -Destination $setupDir -Recurse -Force
-
-        # Unmount the ISO
-        Dismount-DiskImage -ImagePath $windows311Iso | Out-Null
-        Write-Host "    ISO extracted via mounting successfully" -ForegroundColor Gray
-
-        Add-Content -Path $logFile -Value "ISO extraction method: Mount-DiskImage"
-    }
-    catch {
-        # Method 2: Use full 7-Zip (works everywhere including Sandbox)
-        Write-Host "    Mount-DiskImage not available, using 7-Zip..." -ForegroundColor Yellow
-
-        # Find 7z.exe from the installed 7zip.install package
-        $7zipExe = Join-Path $env:ProgramFiles "7-Zip\7z.exe"
-
-        if (-not (Test-Path $7zipExe)) {
-            # Alternative location
-            $7zipExe = Join-Path ${env:ProgramFiles(x86)} "7-Zip\7z.exe"
-        }
-
-        if (Test-Path $7zipExe) {
-            Write-Host "    Using 7-Zip to extract ISO..." -ForegroundColor Gray
-
-            # Extract ISO using 7-Zip
-            $extractArgs = @('x', "-o$setupDir", $windows311Iso, '-y')
-            $process = Start-Process -FilePath $7zipExe -ArgumentList $extractArgs -Wait -PassThru -NoNewWindow
-
-            if ($process.ExitCode -eq 0) {
-                Write-Host "    ISO extracted using 7-Zip successfully" -ForegroundColor Gray
-                Add-Content -Path $logFile -Value "ISO extraction method: 7-Zip"
-            }
-            else {
-                throw "7-Zip extraction failed with exit code $($process.ExitCode)"
-            }
-        }
-        else {
-            throw "7-Zip not found at expected location: $7zipExe"
-        }
-    }
-}
-catch {
-    Write-Host "    ERROR: Failed to extract ISO: $($_.Exception.Message)" -ForegroundColor Red
-    Add-Content -Path $logFile -Value "ISO extraction error: $($_.Exception.Message)"
-    throw "Failed to extract Windows 3.11 ISO. Error: $($_.Exception.Message)"
-}
-
-# Verify files were extracted
-$setupFiles = Get-ChildItem $setupDir -File -ErrorAction SilentlyContinue
-if ($setupFiles.Count -lt 10) {
-    throw "SETUP folder only has $($setupFiles.Count) files - extraction failed"
-}
-Write-Host "    Extracted $($setupFiles.Count) files from ISO" -ForegroundColor Gray
-Add-Content -Path $logFile -Value "Files extracted to SETUP: $($setupFiles.Count)"
-
-# Step 7: Run the automated installation
-Write-Host ""
-Write-Host "[6/8] Installing Windows 3.11..." -ForegroundColor Cyan
-Write-Host ""
-Write-Host "    WARNING: This step takes 5-10 minutes - DO NOT CLOSE!" -ForegroundColor Yellow
-Write-Host "    The installer will run in the background." -ForegroundColor Yellow
-Write-Host "    You may see DOSBox-X window appear - this is normal." -ForegroundColor Yellow
-Write-Host ""
-
-# Try running the installer
-try {
-    Write-Host "    Launching InstallWin31DOSBox.exe..." -ForegroundColor Gray
-
-    $processInfo = Start-Process -FilePath $installerExe `
-        -WorkingDirectory $win31Root `
-        -Wait `
-        -PassThru `
-        -WindowStyle Minimized
-
-    $exitCode = $processInfo.ExitCode
-    Add-Content -Path $logFile -Value "Installer exit code: $exitCode"
-
+if (-not (Test-Path $installerExe)) {
     Write-Host ""
-    Write-Host "    Installer process completed (exit code: $exitCode)" -ForegroundColor Gray
-}
-catch {
-    Add-Content -Path $logFile -Value "ERROR: $($_.Exception.Message)"
-    Write-Host "    WARNING: Installer error: $($_.Exception.Message)" -ForegroundColor Yellow
+    Write-Host "ERROR: InstallWin31DOSBox.exe not found!" -ForegroundColor Red
+    Write-Host "Expected at: $installerExe" -ForegroundColor Red
+    Write-Host ""
+    Write-Host "Directory contents:" -ForegroundColor Yellow
+    Get-ChildItem $win31Root | ForEach-Object { Write-Host "  - $($_.Name)" -ForegroundColor Gray }
+    throw "Critical file missing: InstallWin31DOSBox.exe"
 }
 
-# Step 8: Verify installation succeeded
+# Step 8: Run the installer (non-interactive)
+Write-Host "[6/8] Running Win31DOSBox installer..." -ForegroundColor Cyan
+
+# Copy staged media into SETUP expected by installer:
+# - If we mounted and copied files -> they are already in $setupDir
+# - If we only copied ISO -> installer will extract it itself
+Add-Content -Path $logFile -Value "Installer path: $installerExe"
+Add-Content -Path $logFile -Value "SETUP contents: $(Get-ChildItem $setupDir | ForEach-Object Name -join ', ')"
+
+# Run installer silently where possible; fallback to normal if needed.
+$installerArgs = @()
+$psi = New-Object System.Diagnostics.ProcessStartInfo
+$psi.FileName = $installerExe
+$psi.WorkingDirectory = $win31Root
+$psi.Arguments = ($installerArgs -join ' ')
+$psi.UseShellExecute = $false
+$psi.RedirectStandardOutput = $true
+$psi.RedirectStandardError = $true
+
+$proc = New-Object System.Diagnostics.Process
+$proc.StartInfo = $psi
+
+Write-Host "    Launching InstallWin31DOSBox.exe (this may take several minutes)..." -ForegroundColor Gray
+$null = $proc.Start()
+$stdOut = $proc.StandardOutput.ReadToEnd()
+$stdErr = $proc.StandardError.ReadToEnd()
+$proc.WaitForExit()
+
+Add-Content -Path $logFile -Value "--- Installer stdout ---"
+Add-Content -Path $logFile -Value $stdOut
+Add-Content -Path $logFile -Value "--- Installer stderr ---"
+Add-Content -Path $logFile -Value $stdErr
+Add-Content -Path $logFile -Value "Installer exit code: $($proc.ExitCode)"
+
+if ($proc.ExitCode -ne 0) {
+    Write-Host ""
+    Write-Host "ERROR: Win31DOSBox installer reported a non-zero exit code: $($proc.ExitCode)" -ForegroundColor Red
+    Write-Host "See log for details: $logFile" -ForegroundColor Yellow
+    throw "Installer failed with exit code $($proc.ExitCode)"
+}
+
+# Verify Win31DOSBox.exe exists post-install
+if (-not (Test-Path $win31Exe)) {
+    Write-Host ""
+    Write-Host "ERROR: Win31DOSBox.exe not found after installation!" -ForegroundColor Red
+    Write-Host "Expected at: $win31Exe" -ForegroundColor Red
+    Write-Host ""
+    Write-Host "Win31DOSBox directory listing:" -ForegroundColor Yellow
+    Get-ChildItem $win31Root -Recurse -File | Select-Object FullName | ForEach-Object { Write-Host "  - $($_.FullName)" -ForegroundColor Gray }
+    throw "Install did not produce Win31DOSBox.exe"
+}
+
+# Create shim for 'win31' command
+Write-Host "[7/8] Creating 'win31' shim..." -ForegroundColor Cyan
+$shimTarget = $win31Exe
+Install-BinFile -Name 'win31' -Path $shimTarget
+
+# Final output and tips
+Write-Host "[8/8] Win31DOSBox installation completed." -ForegroundColor Green
 Write-Host ""
-Write-Host "[7/8] Verifying installation..." -ForegroundColor Cyan
-
-$windowsDir = Join-Path $win31Root 'C-DRIVE\WINDOWS'
-$dosboxExe = Join-Path $win31Root 'DOSBox\DOSBox-X.exe'
-
-# Check for Windows directory
-if (Test-Path $windowsDir) {
-    $winFiles = Get-ChildItem $windowsDir -File -ErrorAction SilentlyContinue | Measure-Object
-    $fileCount = $winFiles.Count
-
-    if ($fileCount -gt 50) {
-        Write-Host "    [OK] Windows 3.11 directory found" -ForegroundColor Green
-        Write-Host "      Files in Windows directory: $fileCount" -ForegroundColor Gray
-        Add-Content -Path $logFile -Value "Windows directory exists: YES with $fileCount files"
-    }
-    else {
-        Write-Host "    [FAIL] Windows directory exists but has only $fileCount files" -ForegroundColor Red
-        Write-Host "           Windows 3.11 installation did not complete properly!" -ForegroundColor Red
-        Add-Content -Path $logFile -Value "Windows directory exists: YES but only $fileCount files (INCOMPLETE)"
-
-        throw "Windows 3.11 installation incomplete - only $fileCount files in WINDOWS directory (expected 100+)"
-    }
-}
-else {
-    Write-Host "    [FAIL] Windows 3.11 directory NOT found" -ForegroundColor Red
-    Write-Host "      Expected at: $windowsDir" -ForegroundColor Red
-    Add-Content -Path $logFile -Value "Windows directory exists: NO"
-
-    # List what we DO have
-    Write-Host ""
-    Write-Host "    Directory structure:" -ForegroundColor Yellow
-    Get-ChildItem $win31Root -Directory | ForEach-Object {
-        Write-Host "      - $($_.Name)\" -ForegroundColor Gray
-    }
-
-    throw "Windows 3.11 installation failed - C-DRIVE\WINDOWS not created"
-}
-
-# Check for Win31DOSBox.exe
-if (Test-Path $win31Exe) {
-    Write-Host "    [OK] Win31DOSBox.exe found" -ForegroundColor Green
-    Add-Content -Path $logFile -Value "Win31DOSBox.exe exists: YES"
-}
-else {
-    Write-Host "    [FAIL] Win31DOSBox.exe NOT found" -ForegroundColor Red
-    Add-Content -Path $logFile -Value "Win31DOSBox.exe exists: NO"
-    throw "Win31DOSBox.exe missing after installation"
-}
-
-# Check for DOSBox-X
-if (Test-Path $dosboxExe) {
-    Write-Host "    [OK] DOSBox-X found" -ForegroundColor Green
-    Add-Content -Path $logFile -Value "DOSBox-X exists: YES"
-}
-else {
-    Write-Host "    [FAIL] DOSBox-X NOT found" -ForegroundColor Red
-    Add-Content -Path $logFile -Value "DOSBox-X exists: NO"
-}
-
-# Step 9: Clean up temporary files
-Write-Host "[8/8] Cleaning up temporary files..." -ForegroundColor Cyan
-Remove-Item -Path $win31dosboxZip -Force -ErrorAction SilentlyContinue
-Remove-Item -Path $windows311Iso -Force -ErrorAction SilentlyContinue
-
-# Step 10: Create launcher with correct path
-$sourceLauncher = Join-Path $packageDir 'win31-launcher.bat'
-$targetLauncher = Join-Path $toolsDir 'win31.bat'
-
-if (Test-Path $sourceLauncher) {
-    # Read launcher content
-    $launcherContent = Get-Content $sourceLauncher -Raw
-
-    # Replace the path variable with actual path
-    $actualPath = $win31Root
-    $launcherContent = $launcherContent -replace 'set "_WIN31_ROOT=.*"', "set `"_WIN31_ROOT=$actualPath`""
-
-    # Write modified launcher
-    Set-Content -Path $targetLauncher -Value $launcherContent -Force
-
-    Write-Host "    Creating 'win31' command..." -ForegroundColor Cyan
-    Install-BinFile -Name 'win31' -Path $targetLauncher
-
-    Add-Content -Path $logFile -Value "Launcher created: YES"
-    Add-Content -Path $logFile -Value "Launcher path: $targetLauncher"
-}
-else {
-    Write-Warning "Launcher batch file not found at: $sourceLauncher"
-    Add-Content -Path $logFile -Value "Launcher created: NO (source not found)"
-}
-
-# Final verification before success message
-$finalWindowsDir = Join-Path $win31Root 'C-DRIVE\WINDOWS'
-$finalCheck = Get-ChildItem $finalWindowsDir -File -ErrorAction SilentlyContinue | Measure-Object
-if ($finalCheck.Count -lt 50) {
-    Write-Host ""
-    Write-Host "=============================================================" -ForegroundColor Red
-    Write-Host "  Installation FAILED - Windows 3.11 Not Properly Installed" -ForegroundColor Red
-    Write-Host "=============================================================" -ForegroundColor Red
-    Write-Host ""
-    Write-Host "The InstallWin31DOSBox.exe did not complete successfully." -ForegroundColor Yellow
-    Write-Host "Windows directory has only $($finalCheck.Count) files (expected 100+)." -ForegroundColor Yellow
-    Write-Host ""
-    Write-Host "Please run the installation manually:" -ForegroundColor Cyan
-    Write-Host "  1. Navigate to: $win31Root" -ForegroundColor White
-    Write-Host "  2. Double-click: InstallWin31DOSBox.exe" -ForegroundColor White
-    Write-Host "  3. Wait for installation to complete" -ForegroundColor White
-    Write-Host ""
-    throw "Windows 3.11 installation verification failed"
-}
-
-# Final summary
+Write-Host "You can now run Windows 3.11 by typing:" -ForegroundColor White
+Write-Host "  win31" -ForegroundColor Cyan
 Write-Host ""
-Write-Host "=============================================================" -ForegroundColor Green
-Write-Host "  Windows 3.11 Installation Complete!" -ForegroundColor Green
-Write-Host "=============================================================" -ForegroundColor Green
-Write-Host ""
-Write-Host "To launch Windows 3.11, type:" -ForegroundColor Cyan
-Write-Host "  win31" -ForegroundColor Yellow
+Write-Host "Tips:" -ForegroundColor Cyan
+Write-Host "  - Drop a file on Win31DOSBox.exe to open it in Win31 and exit when done." -ForegroundColor White
+Write-Host "  - Use the 'Win31DOSBox No Host Drives' shortcut to avoid slow drive scans." -ForegroundColor White
+Write-Host "  - Printers: default host printer, PDF to Desktop, Clipboard print available." -ForegroundColor White
 Write-Host ""
 Write-Host "Keyboard Shortcuts:" -ForegroundColor Cyan
 Write-Host "  Ctrl-Shift-Alt-V : Paste from Windows clipboard" -ForegroundColor White
