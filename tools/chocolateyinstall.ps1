@@ -65,18 +65,40 @@ else {
 
 Write-Host "    Installation root: $win31Root" -ForegroundColor Gray
 
-# Step 5: Verify critical files exist
-$installerExe = Join-Path $win31Root 'InstallWin31DOSBox.exe'
-$win31Exe = Join-Path $win31Root 'Win31DOSBox.exe'
+# Step 5: Prepare Windows 3.11 installation files...
+Write-Host "    Extracting / staging Windows 3.11 media..." -ForegroundColor Gray
+$setupDir = Join-Path $win31Root 'SETUP'
+New-Item -ItemType Directory -Path $setupDir -Force | Out-Null
 
-if (-not (Test-Path $installerExe)) {
-    Write-Host ""
-    Write-Host "ERROR: InstallWin31DOSBox.exe not found!" -ForegroundColor Red
-    Write-Host "Expected at: $installerExe" -ForegroundColor Red
-    Write-Host ""
-    Write-Host "Directory contents:" -ForegroundColor Yellow
-    Get-ChildItem $win31Root | ForEach-Object { Write-Host "  - $($_.Name)" -ForegroundColor Gray }
-    throw "Critical file missing: InstallWin31DOSBox.exe"
+$isoStaged = $false
+try {
+    # Preferred on full Windows (not Sandbox)
+    $mount = Mount-DiskImage -ImagePath $windows311Iso -PassThru -ErrorAction Stop
+    $drive = ($mount | Get-Volume).DriveLetter
+    Write-Host "    ISO mounted at ${drive}: -> copying files" -ForegroundColor Gray
+    Copy-Item -Path "${drive}:\*" -Destination $setupDir -Recurse -Force
+    Dismount-DiskImage -ImagePath $windows311Iso | Out-Null
+    $isoStaged = $true
+    Add-Content -Path $logFile -Value "ISO staging method: Mount-DiskImage (copied files)"
+}
+catch {
+    # Sandbox-safe fallback: DO NOT extract; just provide the ISO to the installer
+    Write-Host "    Mount-DiskImage unavailable. Staging raw ISO for installer..." -ForegroundColor Yellow
+    Copy-Item -Path $windows311Iso -Destination (Join-Path $setupDir 'WINDOWS_3.1.ISO') -Force
+    $isoStaged = $true
+    Add-Content -Path $logFile -Value "ISO staging method: Raw ISO copied to SETUP"
+}
+
+if (-not $isoStaged) {
+    throw "Failed to stage Windows 3.11 media"
+}
+
+# Optional sanity: require either many files or the ISO present
+$setupFiles = Get-ChildItem $setupDir -File -ErrorAction SilentlyContinue
+$hasManyFiles = ($setupFiles.Count -ge 10)
+$hasIso = Test-Path (Join-Path $setupDir 'WINDOWS_3.1.ISO')
+if (-not ($hasManyFiles -or $hasIso)) {
+    throw "SETUP does not contain files nor ISO; media staging failed"
 }
 
 # Step 6: Prepare Windows 3.11 installation files
