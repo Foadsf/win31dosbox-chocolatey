@@ -188,7 +188,7 @@ Write-Host "[6/8] Running Win31DOSBox installer..." -ForegroundColor Cyan
 # - If we mounted and copied files -> they are already in $setupDir
 # - If we only copied ISO -> installer will extract it itself
 Add-Content -Path $logFile -Value "Installer path: $installerExe"
-Add-Content -Path $logFile -Value "SETUP contents: $(Get-ChildItem $setupDir | ForEach-Object Name -join ', ')"
+Add-Content -Path $logFile -Value ("SETUP contents: " + ((Get-ChildItem -File $setupDir -ErrorAction SilentlyContinue | Select-Object -Expand Name) -join ', '))
 
 # Run installer silently where possible; fallback to normal if needed.
 $installerArgs = @()
