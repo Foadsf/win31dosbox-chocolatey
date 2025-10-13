@@ -98,7 +98,7 @@ Add-Content -Path $logFile -Value "Installer: $installerExe"
 Add-Content -Path $logFile -Value "Setup Dir: $setupDir"
 Add-Content -Path $logFile -Value ""
 
-# Extract ISO contents - Sandbox-compatible method
+# Extract ISO contents - use full 7-Zip
 Write-Host "    Extracting Windows 3.11 ISO..." -ForegroundColor Gray
 try {
     # Method 1: Try mounting (works on regular Windows)
@@ -118,28 +118,34 @@ try {
         Add-Content -Path $logFile -Value "ISO extraction method: Mount-DiskImage"
     }
     catch {
-        # Method 2: Manual extraction using Windows tar (works in Sandbox)
-        Write-Host "    Mount-DiskImage not available, using tar extraction..." -ForegroundColor Yellow
+        # Method 2: Use full 7-Zip (works everywhere including Sandbox)
+        Write-Host "    Mount-DiskImage not available, using 7-Zip..." -ForegroundColor Yellow
 
-        # Windows 10+ includes bsdtar that can extract ISOs
-        $bsdtar = "$env:SystemRoot\System32\tar.exe"
+        # Find 7z.exe from the installed 7zip.install package
+        $7zipExe = Join-Path $env:ProgramFiles "7-Zip\7z.exe"
 
-        if (Test-Path $bsdtar) {
-            Write-Host "    Using Windows built-in tar for ISO extraction..." -ForegroundColor Gray
+        if (-not (Test-Path $7zipExe)) {
+            # Alternative location
+            $7zipExe = Join-Path ${env:ProgramFiles(x86)} "7-Zip\7z.exe"
+        }
 
-            # Windows tar can extract ISOs directly
-            $tarOutput = & $bsdtar -xf $windows311Iso -C $setupDir 2>&1
+        if (Test-Path $7zipExe) {
+            Write-Host "    Using 7-Zip to extract ISO..." -ForegroundColor Gray
 
-            if ($LASTEXITCODE -eq 0) {
-                Write-Host "    ISO extracted using tar successfully" -ForegroundColor Gray
-                Add-Content -Path $logFile -Value "ISO extraction method: tar.exe"
+            # Extract ISO using 7-Zip
+            $extractArgs = @('x', "-o$setupDir", $windows311Iso, '-y')
+            $process = Start-Process -FilePath $7zipExe -ArgumentList $extractArgs -Wait -PassThru -NoNewWindow
+
+            if ($process.ExitCode -eq 0) {
+                Write-Host "    ISO extracted using 7-Zip successfully" -ForegroundColor Gray
+                Add-Content -Path $logFile -Value "ISO extraction method: 7-Zip"
             }
             else {
-                throw "tar.exe failed with exit code $LASTEXITCODE. Output: $tarOutput"
+                throw "7-Zip extraction failed with exit code $($process.ExitCode)"
             }
         }
         else {
-            throw "No suitable extraction method available (Mount-DiskImage and tar.exe both unavailable)"
+            throw "7-Zip not found at expected location: $7zipExe"
         }
     }
 }
