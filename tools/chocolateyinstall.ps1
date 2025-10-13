@@ -110,7 +110,7 @@ if ((Test-Path $extractPath) -and ($extractPath -ne $win31Root)) {
 
 Write-Host "    Installation root: $win31Root" -ForegroundColor Gray
 
-# Step 5: Prepare Windows 3.11 installation files...
+# --- Step 5: Stage Windows 3.11 media into SETUP ---
 Write-Host "    Extracting / staging Windows 3.11 media..." -ForegroundColor Gray
 $setupDir = Join-Path $win31Root 'SETUP'
 New-Item -ItemType Directory -Path $setupDir -Force | Out-Null
@@ -120,30 +120,83 @@ if (-not (Test-Path -LiteralPath $windows311Iso)) {
 }
 
 $isoStaged = $false
+
+# 1) Prefer mount/copy on hosts that support it
 try {
-    # Preferred on full Windows (not Sandbox)
     $mount = Mount-DiskImage -ImagePath $windows311Iso -PassThru -ErrorAction Stop
     $drive = ($mount | Get-Volume).DriveLetter
     Write-Host "    ISO mounted at ${drive}: -> copying files" -ForegroundColor Gray
-    Copy-Item -Path "${drive}:\*" -Destination $setupDir -Recurse -Force
+    Copy-Item -LiteralPath "${drive}:\*" -Destination $setupDir -Recurse -Force
     Dismount-DiskImage -ImagePath $windows311Iso | Out-Null
     $isoStaged = $true
-    Add-Content -Path $logFile -Value "ISO staging method: Mount-DiskImage (copied files)"
+    Add-Content -Path $logFile -Value "ISO staging: Mount-DiskImage (copied files)"
 }
 catch {
-    # Sandbox-safe fallback: DO NOT extract; just provide the ISO to the installer
-    Write-Host "    Mount-DiskImage unavailable. Staging raw ISO for installer..." -ForegroundColor Yellow
-    Copy-Item -LiteralPath $windows311Iso -Destination (Join-Path $setupDir 'WINDOWS_3.1.ISO') -Force
-    $isoStaged = $true
-    Add-Content -Path $logFile -Value "ISO staging method: Raw ISO copied to SETUP"
+    Write-Host "    Mount-DiskImage unavailable. Trying tar extractor..." -ForegroundColor Yellow
+
+    # 2) Built-in tar.exe (libarchive) can read ISO9660
+    $tarOk = $false
+    try {
+        $tarVersion = (& tar --version) 2>$null
+        if ($LASTEXITCODE -eq 0 -and $tarVersion) {
+            & tar -tf "$windows311Iso" 1>$null 2>$null
+            if ($LASTEXITCODE -eq 0) {
+                & tar -xf "$windows311Iso" -C "$setupDir"
+                if ($LASTEXITCODE -eq 0) {
+                    $tarOk = $true
+                    $isoStaged = $true
+                    Add-Content -Path $logFile -Value "ISO staging: tar.exe (extracted files)"
+                }
+            }
+        }
+    }
+    catch { }
+
+    if (-not $tarOk) {
+        Write-Host "    tar.exe not available or failed. Trying 7-Zip..." -ForegroundColor Yellow
+
+        # 3) 7-Zip fallback
+        $sevenZipExe = Join-Path ${env:ProgramFiles} '7-Zip\7z.exe'
+        if (Test-Path $sevenZipExe) {
+            & $sevenZipExe x -y -o"$setupDir" "$windows311Iso"
+            if ($LASTEXITCODE -eq 0) {
+                $isoStaged = $true
+                Add-Content -Path $logFile -Value "ISO staging: 7-Zip (extracted files)"
+            }
+        }
+    }
+
+    if (-not $isoStaged) {
+        Write-Host "    7-Zip failed. Trying ImDisk mount (if installed)..." -ForegroundColor Yellow
+
+        # 4) ImDisk (requires dependency or preinstall)
+        $imdisk = (Get-Command imdisk -ErrorAction SilentlyContinue)
+        if ($imdisk) {
+            & imdisk -a -f "$windows311Iso" -m Z: 2>$null | Out-Null
+            try {
+                if (Test-Path 'Z:\') {
+                    & robocopy 'Z:\' "$setupDir" /E /NFL /NDL /NJH /NJS | Out-Null
+                    $isoStaged = $true
+                    Add-Content -Path $logFile -Value "ISO staging: ImDisk (mounted + copied files)"
+                }
+            }
+            finally {
+                & imdisk -D -m Z: 2>$null | Out-Null
+            }
+        }
+    }
+
+    if (-not $isoStaged) {
+        # 5) Last resort: place raw ISO and let the user/installer handle it
+        Write-Host "    All extraction methods failed. Staging raw ISO for installer..." -ForegroundColor Yellow
+        Copy-Item -LiteralPath $windows311Iso -Destination (Join-Path $setupDir 'WINDOWS_3.1.ISO') -Force
+        $isoStaged = $true
+        Add-Content -Path $logFile -Value "ISO staging: raw ISO copied (no extraction)"
+    }
 }
 
-if (-not $isoStaged) {
-    throw "Failed to stage Windows 3.11 media"
-}
-
-# Optional sanity: require either many files or the ISO present
-$setupFiles = Get-ChildItem $setupDir -File -ErrorAction SilentlyContinue
+# Sanity: require either many files or the ISO present
+$setupFiles = Get-ChildItem -File $setupDir -ErrorAction SilentlyContinue
 $hasManyFiles = ($setupFiles.Count -ge 10)
 $hasIso = Test-Path (Join-Path $setupDir 'WINDOWS_3.1.ISO')
 if (-not ($hasManyFiles -or $hasIso)) {
