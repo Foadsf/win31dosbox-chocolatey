@@ -98,19 +98,10 @@ Add-Content -Path $logFile -Value "Installer: $installerExe"
 Add-Content -Path $logFile -Value "Setup Dir: $setupDir"
 Add-Content -Path $logFile -Value ""
 
-# Extract ISO contents using 7-Zip (works in Sandbox and all environments)
+# Extract ISO contents - Sandbox-compatible method
 Write-Host "    Extracting Windows 3.11 ISO..." -ForegroundColor Gray
 try {
-    # Use Chocolatey's built-in 7-Zip extraction
-    Get-ChocolateyUnzip -FileFullPath $windows311Iso -Destination $setupDir
-
-    Write-Host "    ISO extracted successfully" -ForegroundColor Gray
-
-    Add-Content -Path $logFile -Value "ISO extracted: YES"
-}
-catch {
-    # Fallback: Try Mount-DiskImage (works on regular Windows but not Sandbox)
-    Write-Host "    7-Zip extraction failed, trying Mount-DiskImage..." -ForegroundColor Yellow
+    # Method 1: Try mounting (works on regular Windows)
     try {
         $mountResult = Mount-DiskImage -ImagePath $windows311Iso -PassThru -ErrorAction Stop
         $driveLetter = ($mountResult | Get-Volume).DriveLetter
@@ -124,13 +115,38 @@ catch {
         Dismount-DiskImage -ImagePath $windows311Iso | Out-Null
         Write-Host "    ISO extracted via mounting successfully" -ForegroundColor Gray
 
-        Add-Content -Path $logFile -Value "ISO mounted and extracted: YES"
+        Add-Content -Path $logFile -Value "ISO extraction method: Mount-DiskImage"
     }
     catch {
-        Write-Host "    ERROR: Failed to extract ISO: $($_.Exception.Message)" -ForegroundColor Red
-        Add-Content -Path $logFile -Value "ISO extraction error: $($_.Exception.Message)"
-        throw "Failed to extract Windows 3.11 ISO"
+        # Method 2: Manual extraction using Windows tar (works in Sandbox)
+        Write-Host "    Mount-DiskImage not available, using tar extraction..." -ForegroundColor Yellow
+
+        # Windows 10+ includes bsdtar that can extract ISOs
+        $bsdtar = "$env:SystemRoot\System32\tar.exe"
+
+        if (Test-Path $bsdtar) {
+            Write-Host "    Using Windows built-in tar for ISO extraction..." -ForegroundColor Gray
+
+            # Windows tar can extract ISOs directly
+            $tarOutput = & $bsdtar -xf $windows311Iso -C $setupDir 2>&1
+
+            if ($LASTEXITCODE -eq 0) {
+                Write-Host "    ISO extracted using tar successfully" -ForegroundColor Gray
+                Add-Content -Path $logFile -Value "ISO extraction method: tar.exe"
+            }
+            else {
+                throw "tar.exe failed with exit code $LASTEXITCODE. Output: $tarOutput"
+            }
+        }
+        else {
+            throw "No suitable extraction method available (Mount-DiskImage and tar.exe both unavailable)"
+        }
     }
+}
+catch {
+    Write-Host "    ERROR: Failed to extract ISO: $($_.Exception.Message)" -ForegroundColor Red
+    Add-Content -Path $logFile -Value "ISO extraction error: $($_.Exception.Message)"
+    throw "Failed to extract Windows 3.11 ISO. Error: $($_.Exception.Message)"
 }
 
 # Verify files were extracted
