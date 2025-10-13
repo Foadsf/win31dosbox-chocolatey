@@ -119,83 +119,80 @@ if (-not (Test-Path -LiteralPath $windows311Iso)) {
     throw "Windows 3.11 ISO not found. Expected at: $windows311Iso"
 }
 
+function Invoke-Safely([scriptblock]$sb) {
+    try { & $sb; return $true } catch { return $false }
+}
+
 $isoStaged = $false
 
-# 1) Prefer mount/copy on hosts that support it
-try {
-    $mount = Mount-DiskImage -ImagePath $windows311Iso -PassThru -ErrorAction Stop
-    $drive = ($mount | Get-Volume).DriveLetter
-    Write-Host "    ISO mounted at ${drive}: -> copying files" -ForegroundColor Gray
-    Copy-Item -LiteralPath "${drive}:\*" -Destination $setupDir -Recurse -Force
-    Dismount-DiskImage -ImagePath $windows311Iso | Out-Null
-    $isoStaged = $true
-    Add-Content -Path $logFile -Value "ISO staging: Mount-DiskImage (copied files)"
+# 1) Mount-DiskImage + copy (works on full hosts)
+if (-not $isoStaged) {
+    Write-Host "    Trying Mount-DiskImage..." -ForegroundColor Gray
+    $isoStaged = Invoke-Safely {
+        $m = Mount-DiskImage -ImagePath $windows311Iso -PassThru -ErrorAction Stop
+        $d = ($m | Get-Volume).DriveLetter
+        Copy-Item -LiteralPath "${d}:\*" -Destination $setupDir -Recurse -Force
+        Dismount-DiskImage -ImagePath $windows311Iso | Out-Null
+        Add-Content -Path $logFile -Value "ISO staging: Mount-DiskImage (copied files)"
+    }
 }
-catch {
-    Write-Host "    Mount-DiskImage unavailable. Trying tar extractor..." -ForegroundColor Yellow
 
-    # 2) Built-in tar.exe (libarchive) can read ISO9660
-    $tarOk = $false
-    try {
-        $tarVersion = (& tar --version) 2>$null
-        if ($LASTEXITCODE -eq 0 -and $tarVersion) {
-            & tar -tf "$windows311Iso" 1>$null 2>$null
-            if ($LASTEXITCODE -eq 0) {
-                & tar -xf "$windows311Iso" -C "$setupDir"
-                if ($LASTEXITCODE -eq 0) {
-                    $tarOk = $true
-                    $isoStaged = $true
-                    Add-Content -Path $logFile -Value "ISO staging: tar.exe (extracted files)"
-                }
-            }
-        }
+# 2) tar.exe (built-in libarchive)
+if (-not $isoStaged) {
+    Write-Host "    Trying tar.exe (built-in)..." -ForegroundColor Gray
+    $isoStaged = Invoke-Safely {
+        # Quick probe; throws if tar not present
+        $null = & tar --version
+        # Try a fast list to ensure format is readable
+        & tar -tf "$windows311Iso" 1>$null 2>$null
+        if ($LASTEXITCODE -ne 0) { throw "tar cannot read ISO" }
+        & tar -xf "$windows311Iso" -C "$setupDir"
+        if ($LASTEXITCODE -ne 0) { throw "tar extract failed" }
+        Add-Content -Path $logFile -Value "ISO staging: tar.exe (extracted files)"
     }
-    catch { }
+}
 
-    if (-not $tarOk) {
-        Write-Host "    tar.exe not available or failed. Trying 7-Zip..." -ForegroundColor Yellow
-
-        # 3) 7-Zip fallback
-        $sevenZipExe = Join-Path ${env:ProgramFiles} '7-Zip\7z.exe'
-        if (Test-Path $sevenZipExe) {
+# 3) 7-Zip CLI
+if (-not $isoStaged) {
+    Write-Host "    Trying 7-Zip CLI..." -ForegroundColor Gray
+    $sevenZipExe = Join-Path ${env:ProgramFiles} '7-Zip\7z.exe'
+    if (Test-Path $sevenZipExe) {
+        $isoStaged = Invoke-Safely {
             & $sevenZipExe x -y -o"$setupDir" "$windows311Iso"
-            if ($LASTEXITCODE -eq 0) {
-                $isoStaged = $true
-                Add-Content -Path $logFile -Value "ISO staging: 7-Zip (extracted files)"
-            }
+            if ($LASTEXITCODE -ne 0) { throw "7z exit code $LASTEXITCODE" }
+            Add-Content -Path $logFile -Value "ISO staging: 7-Zip (extracted files)"
         }
     }
+}
 
-    if (-not $isoStaged) {
-        Write-Host "    7-Zip failed. Trying ImDisk mount (if installed)..." -ForegroundColor Yellow
-
-        # 4) ImDisk (requires dependency or preinstall)
-        $imdisk = (Get-Command imdisk -ErrorAction SilentlyContinue)
-        if ($imdisk) {
+# 4) ImDisk mount + robocopy
+if (-not $isoStaged) {
+    Write-Host "    Trying ImDisk mount + copy..." -ForegroundColor Gray
+    $imdisk = Get-Command imdisk -ErrorAction SilentlyContinue
+    if ($imdisk) {
+        $isoStaged = Invoke-Safely {
             & imdisk -a -f "$windows311Iso" -m Z: 2>$null | Out-Null
             try {
-                if (Test-Path 'Z:\') {
-                    & robocopy 'Z:\' "$setupDir" /E /NFL /NDL /NJH /NJS | Out-Null
-                    $isoStaged = $true
-                    Add-Content -Path $logFile -Value "ISO staging: ImDisk (mounted + copied files)"
-                }
+                if (-not (Test-Path 'Z:\')) { throw "ImDisk did not mount Z:" }
+                & robocopy 'Z:\' "$setupDir" /E /NFL /NDL /NJH /NJS | Out-Null
+                Add-Content -Path $logFile -Value "ISO staging: ImDisk (mounted + copied files)"
             }
             finally {
                 & imdisk -D -m Z: 2>$null | Out-Null
             }
         }
     }
-
-    if (-not $isoStaged) {
-        # 5) Last resort: place raw ISO and let the user/installer handle it
-        Write-Host "    All extraction methods failed. Staging raw ISO for installer..." -ForegroundColor Yellow
-        Copy-Item -LiteralPath $windows311Iso -Destination (Join-Path $setupDir 'WINDOWS_3.1.ISO') -Force
-        $isoStaged = $true
-        Add-Content -Path $logFile -Value "ISO staging: raw ISO copied (no extraction)"
-    }
 }
 
-# Sanity: require either many files or the ISO present
+# 5) Last resort: place raw ISO so installer can try
+if (-not $isoStaged) {
+    Write-Host "    All extract methods failed. Staging raw ISO for installer..." -ForegroundColor Yellow
+    Copy-Item -LiteralPath $windows311Iso -Destination (Join-Path $setupDir 'WINDOWS_3.1.ISO') -Force
+    $isoStaged = $true
+    Add-Content -Path $logFile -Value "ISO staging: raw ISO copied (no extraction)"
+}
+
+# Sanity: require either many files OR the ISO present
 $setupFiles = Get-ChildItem -File $setupDir -ErrorAction SilentlyContinue
 $hasManyFiles = ($setupFiles.Count -ge 10)
 $hasIso = Test-Path (Join-Path $setupDir 'WINDOWS_3.1.ISO')
