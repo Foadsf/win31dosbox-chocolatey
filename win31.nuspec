@@ -40,9 +40,6 @@ This package preserves the Windows 3.11 experience for modern systems, allowing 
 Built on DOSBox-X for accurate PC emulation. Created by Edward Mendelson at Columbia University.</description>
     <summary>Complete Windows 3.11 environment for modern 64-bit Windows - fully automated installation</summary>
     <tags>windows311 win31 windows3.1 dosbox-x emulator vintage retro historical-preservation dos windows admin</tags>
-    <dependencies>
-      <dependency id="dosbox-x" version="2024.3.1" />
-    </dependencies>
     <releaseNotes>## Version 2024.1.8
 - Initial Chocolatey package release
 - Fully automated Windows 3.11 installation
