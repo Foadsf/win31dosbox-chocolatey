@@ -42,7 +42,7 @@ Built on DOSBox-X for accurate PC emulation. Created by Edward Mendelson at Colu
     <tags>windows311 win31 windows3.1 dosbox-x emulator vintage retro historical-preservation dos windows admin</tags>
     <dependencies>
       <dependency id="7zip.install" version="[25.1.0,)" />
-      <dependency id="imdisk-toolkit" version="[20240308,)" />
+      <dependency id="imdisk-toolkit" version="[25.2.6,)" />
     </dependencies>
     <releaseNotes>## Version 2024.1.8
 - Initial Chocolatey package release
