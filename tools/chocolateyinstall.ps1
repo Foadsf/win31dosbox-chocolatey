@@ -245,54 +245,80 @@ Write-Host "[6/8] Running Win31DOSBox installer..." -ForegroundColor Cyan
 Add-Content -Path $logFile -Value "Installer path: $installerExe"
 Add-Content -Path $logFile -Value ("SETUP contents: " + ((Get-ChildItem -File $setupDir -ErrorAction SilentlyContinue | Select-Object -Expand Name) -join ', '))
 
-# Run the installer and automate the two-stage GUI interaction.
+# Run the installer and automate the multi-stage GUI interaction.
 Write-Host "    Launching InstallWin31DOSBox.exe (this may take several minutes)..." -ForegroundColor Gray
 
 # Start the installer process but don't wait for it yet.
 $proc = Start-Process -FilePath $installerExe -WorkingDirectory $win31Root -PassThru
 
 try {
-    # --- STAGE 1: Handle the initial confirmation dialog ---
-    Start-Sleep -Seconds 3
     $wshell = New-Object -ComObject Wscript.Shell
 
+    # --- STAGE 1: Handle the initial confirmation dialog ("Install?") ---
+    Write-Host "    Handling initial confirmation..." -ForegroundColor Gray
+    Start-Sleep -Seconds 3
     if ($wshell.AppActivate('Install Win31DOSBox')) {
         Start-Sleep -Milliseconds 500
         $wshell.SendKeys('{ENTER}')
-        Add-Content -Path $logFile -Value "Successfully sent ENTER to initial confirmation dialog."
+        Add-Content -Path $logFile -Value "Stage 1: Sent ENTER to initial confirmation dialog."
     }
     else {
-        Add-Content -Path $logFile -Value "WARNING: Could not find initial 'Install Win31DOSBox' window."
+        Add-Content -Path $logFile -Value "Stage 1: WARNING: Could not find 'Install Win31DOSBox' window."
     }
 
-    # --- STAGE 2: Wait for the DOSBox-X window and handle the printer error ---
+    # --- STAGE 2: Wait for DOSBox-X and handle the internal printer error ---
     Write-Host "    Waiting for DOSBox-X window to appear to handle printer dialog..." -ForegroundColor Gray
     $timeout = 180 # Wait up to 3 minutes for the window
-    $found = $false
+    $foundDosBox = $false
     for ($i = 0; $i -lt $timeout; $i++) {
+        # This is the crucial step: we specifically activate the DOSBox-X window
         if ($wshell.AppActivate('DOSBox-X : Windows 3.11')) {
             Start-Sleep -Milliseconds 500
             $wshell.SendKeys('{ENTER}')
-            Add-Content -Path $logFile -Value "Successfully sent ENTER to DOSBox-X (printer error) dialog."
-            $found = $true
+            Add-Content -Path $logFile -Value "Stage 2: Sent ENTER to DOSBox-X (printer error) dialog."
+            $foundDosBox = $true
             break
         }
         Start-Sleep -Seconds 1
     }
-
-    if (-not $found) {
-        Add-Content -Path $logFile -Value "WARNING: Timed out waiting for 'DOSBox-X : Windows 3.11' window."
+    if (-not $foundDosBox) {
+        Add-Content -Path $logFile -Value "Stage 2: WARNING: Timed out waiting for 'DOSBox-X : Windows 3.11' window."
     }
 
+    # --- STAGE 3: Wait for the final "Please wait... OK" dialog and click OK ---
+    # This dialog has the same title as the first one, but appears at the end.
+    Write-Host "    Waiting for final 'OK' dialog..." -ForegroundColor Gray
+    $timeout = 600 # Wait up to 10 minutes for the full installation to finish
+    $foundFinalDialog = $false
+    for ($i = 0; $i -lt $timeout; $i++) {
+        # Check if the main installer process has exited. If so, the final dialog may not appear.
+        if ((Get-Process -Id $proc.Id -ErrorAction SilentlyContinue) -eq $null) {
+            Add-Content -Path $logFile -Value "Stage 3: Main installer process exited before final dialog was handled. Assuming success."
+            $foundFinalDialog = $true # Assume it closed itself
+            break
+        }
+
+        # This targets the final "OK" box
+        if ($wshell.AppActivate('Install Win31DOSBox')) {
+            Start-Sleep -Milliseconds 500
+            $wshell.SendKeys('{ENTER}')
+            Add-Content -Path $logFile -Value "Stage 3: Sent ENTER to final 'OK' dialog."
+            $foundFinalDialog = $true
+            break
+        }
+        Start-Sleep -Seconds 1
+    }
+    if (-not $foundFinalDialog) {
+        Add-Content -Path $logFile -Value "Stage 3: WARNING: Timed out waiting for final 'Install Win31DOSBox' dialog."
+    }
 }
 catch {
     Add-Content -Path $logFile -Value "An error occurred while trying to automate the GUI: $_"
 }
 
-# Now, wait for the main installer process to complete.
-Wait-Process -Id $proc.Id
+# Now, wait for the main installer process to gracefully exit.
+Wait-Process -Id $proc.Id -Timeout 60 -ErrorAction SilentlyContinue
 
-# The rest of your script follows...
 Add-Content -Path $logFile -Value "Installer exit code: $($proc.ExitCode)"
 
 Add-Content -Path $logFile -Value "--- Installer stdout ---"
