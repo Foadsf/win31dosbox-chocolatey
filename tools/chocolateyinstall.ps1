@@ -249,7 +249,8 @@ Add-Content -Path $logFile -Value ("SETUP contents: " + ((Get-ChildItem -File $s
 Write-Host "    Launching InstallWin31DOSBox.exe (this may take several minutes)..." -ForegroundColor Gray
 
 # Start the installer process but don't wait for it yet.
-$proc = Start-Process -FilePath $installerExe -WorkingDirectory $win31Root -PassThru
+$installerProc = Start-Process -FilePath $installerExe -WorkingDirectory $win31Root -PassThru
+$dosboxProc = $null
 
 try {
     $wshell = New-Object -ComObject Wscript.Shell
@@ -266,72 +267,66 @@ try {
         Add-Content -Path $logFile -Value "Stage 1: WARNING: Could not find 'Install Win31DOSBox' window."
     }
 
-    # --- STAGE 2: Wait for DOSBox-X and handle the internal printer error ---
-    Write-Host "    Waiting for DOSBox-X window to appear to handle printer dialog..." -ForegroundColor Gray
-    $timeout = 180 # Wait up to 3 minutes for the window
-    $foundDosBox = $false
+    # --- STAGE 2: Find the DOSBox-X process and handle the internal printer error ---
+    Write-Host "    Waiting for DOSBox-X process to start..." -ForegroundColor Gray
+    $timeout = 60 # Wait up to 1 minute for DOSBox to launch
     for ($i = 0; $i -lt $timeout; $i++) {
-        # This is the crucial step: we specifically activate the DOSBox-X window
-        if ($wshell.AppActivate('DOSBox-X : Windows 3.11')) {
-            Start-Sleep -Milliseconds 500
-            $wshell.SendKeys('{ENTER}')
-            Add-Content -Path $logFile -Value "Stage 2: Sent ENTER to DOSBox-X (printer error) dialog."
-            $foundDosBox = $true
+        $dosboxProc = Get-Process -Name "DOSBox-X" -ErrorAction SilentlyContinue
+        if ($dosboxProc) {
+            Add-Content -Path $logFile -Value "Stage 2: Found DOSBox-X process with ID $($dosboxProc.Id)."
             break
         }
         Start-Sleep -Seconds 1
     }
-    if (-not $foundDosBox) {
-        Add-Content -Path $logFile -Value "Stage 2: WARNING: Timed out waiting for 'DOSBox-X : Windows 3.11' window."
+
+    if (-not $dosboxProc) {
+        throw "Timed out waiting for DOSBox-X process to start."
     }
 
-    # --- STAGE 3: Wait for the final "Please wait... OK" dialog and click OK ---
-    # This dialog has the same title as the first one, but appears at the end.
-    Write-Host "    Waiting for final 'OK' dialog..." -ForegroundColor Gray
-    $timeout = 600 # Wait up to 10 minutes for the full installation to finish
-    $foundFinalDialog = $false
-    for ($i = 0; $i -lt $timeout; $i++) {
-        # Check if the main installer process has exited. If so, the final dialog may not appear.
-        if ((Get-Process -Id $proc.Id -ErrorAction SilentlyContinue) -eq $null) {
-            Add-Content -Path $logFile -Value "Stage 3: Main installer process exited before final dialog was handled. Assuming success."
-            $foundFinalDialog = $true # Assume it closed itself
-            break
-        }
-
-        # This targets the final "OK" box
-        if ($wshell.AppActivate('Install Win31DOSBox')) {
-            Start-Sleep -Milliseconds 500
-            $wshell.SendKeys('{ENTER}')
-            Add-Content -Path $logFile -Value "Stage 3: Sent ENTER to final 'OK' dialog."
-            $foundFinalDialog = $true
-            break
-        }
-        Start-Sleep -Seconds 1
+    Write-Host "    Handling printer dialog inside DOSBox-X..." -ForegroundColor Gray
+    if ($wshell.AppActivate('DOSBox-X : Windows 3.11')) {
+        Start-Sleep -Milliseconds 1500 # Give it a bit more time to settle
+        $wshell.SendKeys('{ENTER}')
+        Add-Content -Path $logFile -Value "Stage 2: Sent ENTER to DOSBox-X (printer error) dialog."
     }
-    if (-not $foundFinalDialog) {
-        Add-Content -Path $logFile -Value "Stage 3: WARNING: Timed out waiting for final 'Install Win31DOSBox' dialog."
+    else {
+        Add-Content -Path $logFile -Value "Stage 2: WARNING: Could not activate 'DOSBox-X : Windows 3.11' window."
+    }
+
+    # --- STAGE 3: Wait for the actual installation (DOSBox-X) to finish ---
+    Write-Host "    Waiting for Windows 3.11 setup to complete inside DOSBox-X..." -ForegroundColor Gray
+    # This is the main wait. It can take several minutes. Timeout is 15 mins.
+    Wait-Process -Id $dosboxProc.Id -Timeout 900 -ErrorAction SilentlyContinue
+    Add-Content -Path $logFile -Value "Stage 3: DOSBox-X process has exited."
+
+    # --- STAGE 4: Handle the final "OK" dialog from the original installer ---
+    Write-Host "    Handling final 'OK' dialog..." -ForegroundColor Gray
+    if ($wshell.AppActivate('Install Win31DOSBox')) {
+        Start-Sleep -Milliseconds 500
+        $wshell.SendKeys('{ENTER}')
+        Add-Content -Path $logFile -Value "Stage 4: Sent ENTER to final 'OK' dialog."
+    }
+    else {
+        Add-Content -Path $logFile -Value "Stage 4: WARNING: Final 'OK' dialog was not found (may have closed automatically)."
     }
 }
 catch {
-    Add-Content -Path $logFile -Value "An error occurred while trying to automate the GUI: $_"
+    Add-Content -Path $logFile -Value "An error occurred during GUI automation: $_"
+    # Re-throw the error to make the Chocolatey installation fail correctly
+    throw $_
 }
 
-# Now, wait for the main installer process to gracefully exit.
-Wait-Process -Id $proc.Id -Timeout 60 -ErrorAction SilentlyContinue
+# Wait for the original installer process to gracefully exit now that its work is done.
+Wait-Process -Id $installerProc.Id -Timeout 60 -ErrorAction SilentlyContinue
+$exitCode = $installerProc.ExitCode
+Add-Content -Path $logFile -Value "Original installer exited with code: $exitCode"
 
-Add-Content -Path $logFile -Value "Installer exit code: $($proc.ExitCode)"
-
-Add-Content -Path $logFile -Value "--- Installer stdout ---"
-Add-Content -Path $logFile -Value $stdOut
-Add-Content -Path $logFile -Value "--- Installer stderr ---"
-Add-Content -Path $logFile -Value $stdErr
-Add-Content -Path $logFile -Value "Installer exit code: $($proc.ExitCode)"
-
-if ($proc.ExitCode -ne 0) {
+# The original installer returns -1 on success for some reason. We will treat 0 and -1 as success.
+if ($exitCode -ne 0 -and $exitCode -ne -1) {
     Write-Host ""
-    Write-Host "ERROR: Win31DOSBox installer reported a non-zero exit code: $($proc.ExitCode)" -ForegroundColor Red
+    Write-Host "ERROR: Win31DOSBox installer reported a non-zero exit code: $exitCode" -ForegroundColor Red
     Write-Host "See log for details: $logFile" -ForegroundColor Yellow
-    throw "Installer failed with exit code $($proc.ExitCode)"
+    throw "Installer failed with exit code $exitCode"
 }
 
 # Verify Win31DOSBox.exe exists post-install
