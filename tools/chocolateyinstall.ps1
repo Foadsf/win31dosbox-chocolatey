@@ -246,7 +246,7 @@ Add-Content -Path $logFile -Value "Installer path: $installerExe"
 Add-Content -Path $logFile -Value ("SETUP contents: " + ((Get-ChildItem -File $setupDir -ErrorAction SilentlyContinue | Select-Object -Expand Name) -join ', '))
 
 # Run installer silently where possible; fallback to normal if needed.
-$installerArgs = @()
+$installerArgs = @('/S')
 $psi = New-Object System.Diagnostics.ProcessStartInfo
 $psi.FileName = $installerExe
 $psi.WorkingDirectory = $win31Root
