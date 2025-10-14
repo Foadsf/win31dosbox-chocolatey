@@ -245,24 +245,42 @@ Write-Host "[6/8] Running Win31DOSBox installer..." -ForegroundColor Cyan
 Add-Content -Path $logFile -Value "Installer path: $installerExe"
 Add-Content -Path $logFile -Value ("SETUP contents: " + ((Get-ChildItem -File $setupDir -ErrorAction SilentlyContinue | Select-Object -Expand Name) -join ', '))
 
-# Run installer silently where possible; fallback to normal if needed.
-$installerArgs = @('/S')
-$psi = New-Object System.Diagnostics.ProcessStartInfo
-$psi.FileName = $installerExe
-$psi.WorkingDirectory = $win31Root
-$psi.Arguments = ($installerArgs -join ' ')
-$psi.UseShellExecute = $false
-$psi.RedirectStandardOutput = $true
-$psi.RedirectStandardError = $true
-
-$proc = New-Object System.Diagnostics.Process
-$proc.StartInfo = $psi
-
+# Run the installer and automate the confirmation click.
 Write-Host "    Launching InstallWin31DOSBox.exe (this may take several minutes)..." -ForegroundColor Gray
-$null = $proc.Start()
-$stdOut = $proc.StandardOutput.ReadToEnd()
-$stdErr = $proc.StandardError.ReadToEnd()
-$proc.WaitForExit()
+
+# Start the installer process but don't wait for it yet.
+$proc = Start-Process -FilePath $installerExe -WorkingDirectory $win31Root -PassThru
+
+try {
+    # Give the dialog window a moment to appear.
+    Start-Sleep -Seconds 3
+
+    # Create a shell object to send keystrokes.
+    $wshell = New-Object -ComObject Wscript.Shell
+
+    # Activate the installer window by its title to ensure keys are sent to the right place.
+    # The title is "Install Win31DOSBox" as seen in your screenshot.
+    if ($wshell.AppActivate('Install Win31DOSBox')) {
+        Start-Sleep -Milliseconds 500 # Brief pause after activating
+        $wshell.SendKeys('{ENTER}')
+        Add-Content -Path $logFile -Value "Successfully sent ENTER key to installer dialog."
+    }
+    else {
+        Add-Content -Path $logFile -Value "WARNING: Could not find installer window 'Install Win31DOSBox' to activate."
+    }
+}
+catch {
+    Add-Content -Path $logFile -Value "An error occurred while trying to automate the GUI: $_"
+}
+
+# Now, wait for the main installer process to complete.
+Wait-Process -Id $proc.Id
+
+Add-Content -Path $logFile -Value "--- Installer stdout ---"
+# Note: Redirecting stdout/stderr is not straightforward with this method, but logs are less critical
+# than a successful silent install. The exit code is what matters most.
+Add-Content -Path $logFile -Value "--- Installer stderr ---"
+Add-Content -Path $logFile -Value "Installer exit code: $($proc.ExitCode)"
 
 Add-Content -Path $logFile -Value "--- Installer stdout ---"
 Add-Content -Path $logFile -Value $stdOut
