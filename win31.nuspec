@@ -16,27 +16,24 @@
 
 This package provides a fully automated installation that:
 - Downloads and installs the Win31DOSBox infrastructure
-- Downloads Windows 3.11 installation files from Internet Archive
-- Performs an unattended installation using InstallWin31DOSBox.exe /verysilent
-- Configures printing support (can print to modern Windows printers)
-- Sets up clipboard integration between Windows 3.11 and modern Windows
+- Downloads Windows 3.1 installation files from Internet Archive and extracts them with a built-in ISO-9660 reader
+- Performs a 100% unattended installation using InstallWin31DOSBox.exe /verysilent
+- Configures printing support (PDF and clipboard printing)
+- Sets up clipboard integration between Windows 3.1 and modern Windows
 - Includes enhanced mouse integration (seamless mouse movement)
 - Pre-configures S3 video drivers and SoundBlaster audio
 
-After installation, simply type 'win31' to launch a complete Windows 3.11 environment with Program Manager, File Manager, and classic Windows 3.x applications.
+After installation, simply type 'win31' to launch a complete Windows 3.1 environment with Program Manager, File Manager, and classic Windows 3.x applications.
 
 Built on DOSBox-X for accurate PC emulation. Created by Edward Mendelson at Columbia University.</description>
-    <summary>Complete Windows 3.11 environment for modern 64-bit Windows - fully automated installation</summary>
+    <summary>Complete Windows 3.1 environment for modern 64-bit Windows - fully automated installation</summary>
     <tags>windows311 win31 windows3.1 dosbox-x emulator vintage retro historical-preservation dos windows admin</tags>
-    <dependencies>
-      <dependency id="7zip.install" version="25.1.0" />
-    </dependencies>
     <releaseNotes>## Version 2025.10.27
 - Updated to Edward Mendelson's 27 October 2025 Win31DOSBox release
 - Replaced brittle GUI SendKeys automation with native InstallWin31DOSBox.exe /verysilent switch
-- Dropped imdisk-toolkit kernel driver dependency for cleaner headless/sandbox installs
-- Added .ignore files for helper executables so only the 'win31' shim is exposed
-- Removed duplicate projectSourceUrl (CPMR0041)</releaseNotes>
+- Added built-in PowerShell little-endian ISO-9660 extractor for WINDOWS_3.1.ISO (eliminates 7zip.install and imdisk-toolkit dependencies and bypasses FindIso silent exit bug)
+- Patched SETUP.SHH printer entry to avoid missing HP LaserJet 4/4M driver prompt during unattended setup
+- Verified WIN.COM and PROGMAN.EXE post-install and added .ignore files for internal helper executables</releaseNotes>
   </metadata>
   <files>
     <file src="win31-launcher.bat" target="" />

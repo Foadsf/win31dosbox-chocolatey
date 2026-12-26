@@ -11,6 +11,62 @@ $windows311IsoSha = '927AB5A3AFBED60E28A48D5A7728D3F9CE447178AA279B57A4FEBC42ACA
 $logFile = Join-Path $toolsDir 'install-log.txt'
 Set-Content -LiteralPath $logFile -Value "=== Win31DOSBox Install Log ($(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')) ==="
 
+function Expand-Iso9660LittleEndian {
+    param(
+        [Parameter(Mandatory = $true)][string]$IsoPath,
+        [Parameter(Mandatory = $true)][string]$Destination
+    )
+    $bytes = [System.IO.File]::ReadAllBytes($IsoPath)
+    $pvdOffset = 16 * 2048
+    $rootRecOffset = $pvdOffset + 156
+    $rootLba = [System.BitConverter]::ToUInt32($bytes, $rootRecOffset + 2)
+    $rootLen = [System.BitConverter]::ToUInt32($bytes, $rootRecOffset + 10)
+
+    $script:isoExtractedCount = 0
+
+    function Walk-IsoDir {
+        param([uint32]$Lba, [uint32]$Length, [string]$OutDir)
+        New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
+        $baseOff = [int]($Lba * 2048)
+        $pos = 0
+        while ($pos -lt [int]$Length) {
+            $recLen = $bytes[$baseOff + $pos]
+            if ($recLen -eq 0) {
+                $pos = (([int][math]::Floor($pos / 2048)) + 1) * 2048
+                continue
+            }
+            $recOff = $baseOff + $pos
+            $extLba = [System.BitConverter]::ToUInt32($bytes, $recOff + 2)
+            $extLen = [System.BitConverter]::ToUInt32($bytes, $recOff + 10)
+            $flags = $bytes[$recOff + 25]
+            $nameLen = $bytes[$recOff + 32]
+            $pos += $recLen
+
+            if ($nameLen -eq 1 -and ($bytes[$recOff + 33] -eq 0 -or $bytes[$recOff + 33] -eq 1)) {
+                continue
+            }
+            $rawName = [System.Text.Encoding]::ASCII.GetString($bytes, $recOff + 33, $nameLen)
+            $cleanName = ($rawName -replace "`0", '').Split(';')[0].TrimEnd('.')
+            if ([string]::IsNullOrWhiteSpace($cleanName)) { continue }
+
+            $targetPath = Join-Path $OutDir $cleanName
+            if (($flags -band 2) -ne 0) {
+                Walk-IsoDir -Lba $extLba -Length $extLen -OutDir $targetPath
+            }
+            else {
+                $fileOff = [int]($extLba * 2048)
+                $fileBuf = New-Object byte[] $extLen
+                [System.Buffer]::BlockCopy($bytes, $fileOff, $fileBuf, 0, [int]$extLen)
+                [System.IO.File]::WriteAllBytes($targetPath, $fileBuf)
+                $script:isoExtractedCount++
+            }
+        }
+    }
+
+    Walk-IsoDir -Lba $rootLba -Length $rootLen -OutDir $Destination
+    return $script:isoExtractedCount
+}
+
 # 1. Download Win31DOSBox infrastructure
 Write-Host '[1/6] Downloading Win31DOSBox infrastructure...'
 $win31dosboxZip = Join-Path $toolsDir 'Win31DOSBoxSetup.zip'
@@ -21,8 +77,8 @@ Get-ChocolateyWebFile `
     -Checksum $win31dosboxSha `
     -ChecksumType 'sha256'
 
-# 2. Download Windows 3.11 ISO
-Write-Host '[2/6] Downloading Windows 3.11 ISO...'
+# 2. Download Windows 3.1 ISO
+Write-Host '[2/6] Downloading Windows 3.1 ISO...'
 $windows311Iso = Join-Path $toolsDir 'WINDOWS_3.1.ISO'
 Get-ChocolateyWebFile `
     -PackageName 'win31dosbox' `
@@ -47,39 +103,36 @@ if (Test-Path -LiteralPath $desiredRoot) { Remove-Item -LiteralPath $desiredRoot
 Move-Item -LiteralPath $installerMatch.DirectoryName -Destination $desiredRoot -Force
 if (Test-Path -LiteralPath $extractPath) { Remove-Item -LiteralPath $extractPath -Recurse -Force -ErrorAction SilentlyContinue }
 
-# 4. Stage Windows 3.11 media into SETUP folder
-Write-Host '[4/6] Staging Windows 3.11 installation media...'
+# 4. Extract Windows 3.1 ISO into SETUP and patch SETUP.SHH for unattended setup
+Write-Host '[4/6] Extracting Windows 3.1 installation media into SETUP...'
 $setupDir = Join-Path $desiredRoot 'SETUP'
+if (Test-Path -LiteralPath $setupDir) { Remove-Item -LiteralPath $setupDir -Recurse -Force }
 New-Item -ItemType Directory -Path $setupDir -Force | Out-Null
 
-$staged = $false
-$sevenZipCmd = Get-Command '7z.exe' -ErrorAction SilentlyContinue
-$sevenZipExe = if ($sevenZipCmd) { $sevenZipCmd.Source } else { Join-Path $env:ProgramFiles '7-Zip\7z.exe' }
+$extractedFiles = Expand-Iso9660LittleEndian -IsoPath $windows311Iso -Destination $setupDir
+Add-Content -LiteralPath $logFile -Value "Extracted $extractedFiles files from WINDOWS_3.1.ISO into SETUP."
 
-if ($sevenZipExe -and (Test-Path -LiteralPath $sevenZipExe)) {
-    & $sevenZipExe x -y "-o$setupDir" $windows311Iso | Out-Null
-    if ($LASTEXITCODE -eq 0 -and (Get-ChildItem -Path $setupDir -File -ErrorAction SilentlyContinue).Count -ge 10) {
-        $staged = $true
-        Add-Content -LiteralPath $logFile -Value 'ISO staged via 7-Zip extraction.'
-    }
+$setupShh = Join-Path $setupDir 'SETUP.SHH'
+if (-not (Test-Path -LiteralPath $setupShh) -or -not (Test-Path -LiteralPath (Join-Path $setupDir 'SETUP.INF'))) {
+    throw "ISO extraction incomplete: SETUP.SHH or SETUP.INF missing in '$setupDir'."
 }
 
-if (-not $staged) {
-    # InstallWin31DOSBox.exe natively extracts raw ISO files placed in SETUP
-    Copy-Item -LiteralPath $windows311Iso -Destination (Join-Path $setupDir 'WINDOWS_3.1.ISO') -Force
-    Add-Content -LiteralPath $logFile -Value 'ISO staged as raw WINDOWS_3.1.ISO in SETUP.'
-}
+# Prevent InstallWin31DOSBox.exe from injecting "HP LaserJet 4/4M" (absent on Win 3.1 ISO, which triggers a modal disk prompt)
+$shhContent = [System.IO.File]::ReadAllText($setupShh, [System.Text.Encoding]::ASCII)
+$shhPatched = $shhContent.Replace('"HP LaserJet III",LPT1:', "`"Apple LaserWriter II NTX`",LPT1.DOS:`r`n`"Generic / Text Only`",LPT2.DOS:")
+[System.IO.File]::WriteAllText($setupShh, $shhPatched, [System.Text.Encoding]::ASCII)
+Add-Content -LiteralPath $logFile -Value 'Patched SETUP.SHH printers for unattended Windows 3.1 installation.'
 
 # 5. Run InstallWin31DOSBox.exe using its native /verysilent switch
-Write-Host '[5/6] Running InstallWin31DOSBox.exe /verysilent (may take several minutes)...'
+Write-Host '[5/6] Running InstallWin31DOSBox.exe /verysilent (~1 minute)...'
 $installerExe = Join-Path $desiredRoot 'InstallWin31DOSBox.exe'
 $win31Exe = Join-Path $desiredRoot 'Win31DOSBox.exe'
 
 $proc = Start-Process -FilePath $installerExe -ArgumentList '/verysilent' -WorkingDirectory $desiredRoot -PassThru
-$finished = $proc.WaitForExit(900000) # 15 minute ceiling
+$finished = $proc.WaitForExit(600000) # 10 minute ceiling
 if (-not $finished) {
     try { $proc.Kill() } catch {}
-    throw 'InstallWin31DOSBox.exe /verysilent timed out after 15 minutes.'
+    throw 'InstallWin31DOSBox.exe /verysilent timed out after 10 minutes.'
 }
 
 $exitCode = $proc.ExitCode
@@ -88,8 +141,9 @@ if ($exitCode -ne 0 -and $exitCode -ne -1) {
     throw "InstallWin31DOSBox.exe failed with exit code $exitCode. See $logFile."
 }
 
-if (-not (Test-Path -LiteralPath $win31Exe)) {
-    throw "Win31DOSBox.exe not found at '$win31Exe' after installation."
+$winCom = Join-Path $desiredRoot 'C-DRIVE\WINDOWS\WIN.COM'
+if (-not (Test-Path -LiteralPath $win31Exe) -or -not (Test-Path -LiteralPath $winCom)) {
+    throw "Windows 3.1 installation verification failed: Win31DOSBox.exe or C-DRIVE\WINDOWS\WIN.COM missing."
 }
 
 # 6. Prevent auto-shimming of internal helper executables and create clean 'win31' shim
@@ -103,4 +157,4 @@ Install-BinFile -Name 'win31' -Path $win31Exe
 Remove-Item -LiteralPath $win31dosboxZip -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $windows311Iso -Force -ErrorAction SilentlyContinue
 
-Write-Host "Win31DOSBox installed cleanly to $desiredRoot. Run 'win31' to launch Windows 3.11."
+Write-Host "Win31DOSBox installed cleanly to $desiredRoot. Run 'win31' to launch Windows 3.1."
