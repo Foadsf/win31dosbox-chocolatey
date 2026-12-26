@@ -1,6 +1,6 @@
 VERIFICATION
 
-Win31DOSBox v2024.1.8 is downloaded from:
+Win31DOSBox v2025.10.27 is downloaded from:
 - Win31DOSBox: https://mendelson.org/Win31DOSBox.zip
 - Windows 3.11 ISO: https://archive.org/download/windows-3.1_202011/WINDOWS_3.1.ISO
 
@@ -11,57 +11,11 @@ To verify the downloads:
    PowerShell: Get-FileHash -Algorithm SHA256 <filename>
 
 3) Expected checksums:
-   - Win31DOSBoxSetup.zip: 4AC8D06314571F518FB03A4CC8535D431FBA3E57B00FDDFFAF60108AFE498302
+   - Win31DOSBox.zip: A4561F49A539606826378C1EFA9BA5A8C7698C9C57660B8D4376233DAFD08117
    - WINDOWS_3.1.ISO: 927AB5A3AFBED60E28A48D5A7728D3F9CE447178AA279B57A4FEBC42ACA1009B
 
-The checksums are also specified in chocolateyinstall.ps1
-
-CONTENTS:
-
-Win31DOSBoxSetup.zip contains:
-- Win31DOSBox infrastructure
-- DOSBox-X configuration
-- InstallWin31DOSBox.exe (automated installer)
-- Utilities and drivers
-- Launcher scripts
-
-WINDOWS_3.1.ISO contains:
-- Windows 3.1 installation files
-- Original Microsoft Windows 3.1 system files
+The checksums are verified automatically by tools\chocolateyinstall.ps1.
 
 ORIGINAL AUTHOR:
-
 Win31DOSBox was created by Edward Mendelson at Columbia University.
-The system is based on DOSBox-X and provides an automated way to run
-Windows 3.11 on modern 64-bit Windows systems.
-
 Website: https://mendelson.org/win31dosbox.html
-
-LAUNCHER:
-
-The Chocolatey package includes a launcher batch file that:
-- Locates the Win31DOSBox installation
-- Launches Win31DOSBox.exe
-- Provides a simple 'win31' command
-
-INSTALLATION PROCESS:
-
-The installer performs:
-1. Downloads Win31DOSBox infrastructure
-2. Downloads Windows 3.11 ISO from Internet Archive
-3. Extracts Win31DOSBox
-4. Copies Windows 3.11 ISO to SETUP folder
-5. Runs InstallWin31DOSBox.exe automatically
-6. Completes full Windows 3.11 installation
-7. Creates 'win31' command launcher
-
-No manual intervention required.
-
-HISTORICAL PRESERVATION:
-
-This package is maintained for historical preservation purposes to keep
-Windows 3.11 accessible on modern Windows systems. Windows 3.11 is
-abandonware and freely available from Internet Archive.
-
-The Win31DOSBox system is provided under its original terms by
-Edward Mendelson at Columbia University.
