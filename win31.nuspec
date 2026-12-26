@@ -2,7 +2,7 @@
 <package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
   <metadata>
     <id>win31dosbox</id>
-    <version>2025.10.27</version>
+    <version>2025.10.27.20261226</version>
     <title>Win31DOSBox - Windows 3.11 for 64-bit Windows</title>
     <authors>Edward Mendelson</authors>
     <owners>Foadsf</owners>
@@ -28,7 +28,10 @@ After installation, simply type 'win31' to launch a complete Windows 3.1 environ
 Built on DOSBox-X for accurate PC emulation. Created by Edward Mendelson at Columbia University.</description>
     <summary>Complete Windows 3.1 environment for modern 64-bit Windows - fully automated installation</summary>
     <tags>windows311 win31 windows3.1 dosbox-x emulator vintage retro historical-preservation dos windows admin</tags>
-    <releaseNotes>## Version 2025.10.27
+    <releaseNotes>## Version 2025.10.27.20261226
+- Rewrote Expand-Iso9660LittleEndian iteratively (no recursive function calls) for Chocolatey Package Validator compatibility
+
+## Version 2025.10.27
 - Updated to Edward Mendelson's 27 October 2025 Win31DOSBox release
 - Replaced brittle GUI SendKeys automation with native InstallWin31DOSBox.exe /verysilent switch
 - Added built-in PowerShell little-endian ISO-9660 extractor for WINDOWS_3.1.ISO (eliminates 7zip.install and imdisk-toolkit dependencies and bypasses FindIso silent exit bug)

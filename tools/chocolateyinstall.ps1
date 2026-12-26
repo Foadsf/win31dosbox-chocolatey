@@ -22,14 +22,20 @@ function Expand-Iso9660LittleEndian {
     $rootLba = [System.BitConverter]::ToUInt32($bytes, $rootRecOffset + 2)
     $rootLen = [System.BitConverter]::ToUInt32($bytes, $rootRecOffset + 10)
 
-    $script:isoExtractedCount = 0
+    $extractedCount = 0
+    $queue = New-Object 'System.Collections.Generic.Queue[object]'
+    $queue.Enqueue(@{ Lba = $rootLba; Length = $rootLen; OutDir = $Destination })
 
-    function Walk-IsoDir {
-        param([uint32]$Lba, [uint32]$Length, [string]$OutDir)
-        New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
-        $baseOff = [int]($Lba * 2048)
+    while ($queue.Count -gt 0) {
+        $item = $queue.Dequeue()
+        $lba = [uint32]$item.Lba
+        $length = [uint32]$item.Length
+        $outDir = [string]$item.OutDir
+
+        New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+        $baseOff = [int]($lba * 2048)
         $pos = 0
-        while ($pos -lt [int]$Length) {
+        while ($pos -lt [int]$length) {
             $recLen = $bytes[$baseOff + $pos]
             if ($recLen -eq 0) {
                 $pos = (([int][math]::Floor($pos / 2048)) + 1) * 2048
@@ -49,22 +55,21 @@ function Expand-Iso9660LittleEndian {
             $cleanName = ($rawName -replace "`0", '').Split(';')[0].TrimEnd('.')
             if ([string]::IsNullOrWhiteSpace($cleanName)) { continue }
 
-            $targetPath = Join-Path $OutDir $cleanName
+            $targetPath = Join-Path $outDir $cleanName
             if (($flags -band 2) -ne 0) {
-                Walk-IsoDir -Lba $extLba -Length $extLen -OutDir $targetPath
+                $queue.Enqueue(@{ Lba = $extLba; Length = $extLen; OutDir = $targetPath })
             }
             else {
                 $fileOff = [int]($extLba * 2048)
                 $fileBuf = New-Object byte[] $extLen
                 [System.Buffer]::BlockCopy($bytes, $fileOff, $fileBuf, 0, [int]$extLen)
                 [System.IO.File]::WriteAllBytes($targetPath, $fileBuf)
-                $script:isoExtractedCount++
+                $extractedCount++
             }
         }
     }
 
-    Walk-IsoDir -Lba $rootLba -Length $rootLen -OutDir $Destination
-    return $script:isoExtractedCount
+    return $extractedCount
 }
 
 # 1. Download Win31DOSBox infrastructure
